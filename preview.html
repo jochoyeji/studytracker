@@ -1,0 +1,234 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study Tracker v2.0</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f3f4f6}
+header{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;display:flex;gap:12px;flex-wrap:wrap;z-index:10}
+.stat{background:#eef;padding:6px 10px;border-radius:8px}
+.tabs{display:flex;background:#fff}
+.tabs button{flex:1;padding:12px;border:none}
+.page{display:none;padding:12px}.active{display:block}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:12px}
+.calendar-head{display:flex;justify-content:space-between}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.day{background:#fff;border:1px solid #ddd;min-height:72px;padding:4px;cursor:pointer}
+.today{outline:2px solid #000}
+.g1{background:#d4f7d4}.g2{background:#fff0b8}.g3{background:#ffd6d6}
+input,textarea{width:100%;padding:8px;box-sizing:border-box;margin:4px 0}
+button{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+<div class="stat" id="avg">평균 -</div>
+<div class="stat" id="prev">전날 -</div>
+<div class="stat" id="week">주간 -</div>
+<div class="stat" id="month">월간 -</div>
+<div class="stat" id="streakBox">연속 -</div>
+</header>
+
+<div class="tabs">
+<button onclick="tab('cal')">캘린더</button>
+<button onclick="tab('record')">공부 입력</button>
+<button onclick="tab('rewards')">보상</button>
+<button onclick="tab('settings')">설정</button>
+</div>
+
+<div id="cal" class="page active">
+<div class="card">
+<div class="calendar-head">
+<button onclick="moveMonth(-1)">◀</button>
+<h3 id="title"></h3>
+<button onclick="moveMonth(1)">▶</button>
+</div>
+<div class="calendar" id="calendar"></div>
+</div>
+<div class="card" id="detail">날짜를 클릭해 상세 기록 확인</div>
+</div>
+
+<div id="record" class="page">
+<div class="card">
+<input type="date" id="date">
+<input type="number" id="available" placeholder="공부 가능 시간">
+<input type="number" id="studied" placeholder="실제 공부 시간">
+<textarea id="memo" placeholder="자기평가"></textarea>
+<button onclick="saveRecord()">저장</button>
+</div>
+</div>
+
+<div id="rewards" class="page">
+<div class="card"><h3>당일 보상</h3><div id="dailyReward"></div></div>
+<div class="card"><h3>연속 보상</h3><div id="streakReward"></div></div>
+<div class="card"><h3>주간 보상</h3><div id="weeklyReward"></div></div>
+<div class="card"><h3>월간 보상</h3><div id="monthlyReward"></div></div>
+</div>
+
+<div id="settings" class="page">
+<div class="card">
+<h3>컷라인</h3>
+<input id="ssCut" value="100"><input id="sCut" value="85"><input id="aCut" value="75"><input id="bCut" value="65"><input id="cCut" value="55">
+<h3>보상</h3>
+<input id="ssReward" value="SS 보상">
+<input id="sReward" value="S 보상">
+<input id="aReward" value="A 보상">
+<input id="bReward" value="B 보상">
+<input id="cReward" value="C 보상">
+<h3>연속 보상</h3>
+<input id="r3" value="3일 연속 S 이상">
+<input id="r5" value="5일 연속 S 이상">
+<h3>주간/월간 보상</h3>
+<input id="weeklyText" value="주간 보상">
+<input id="monthlyText" value="월간 보상">
+<button onclick="saveSettings()">설정 저장</button>
+<button onclick="exportData()">백업(JSON)</button>
+<input type="file" id="importFile" onchange="importData(event)">
+</div>
+</div>
+
+<script>
+let records=JSON.parse(localStorage.records||"{}");
+let settings=JSON.parse(localStorage.settings||"{}");
+let cur=new Date();
+
+function tab(id){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active');refreshRewards();}
+
+function saveSettings(){
+settings={
+ss:+ssCut.value,s:+sCut.value,a:+aCut.value,b:+bCut.value,c:+cCut.value,
+ssR:ssReward.value,sR:sReward.value,aR:aReward.value,bR:bReward.value,cR:cReward.value,
+r3:r3.value,r5:r5.value,w:weeklyText.value,m:monthlyText.value
+};
+localStorage.settings=JSON.stringify(settings);
+alert("저장됨");
+}
+
+function reward(p){
+if(p>=settings.ss)return settings.ssR;
+if(p>=settings.s)return settings.sR;
+if(p>=settings.a)return settings.aR;
+if(p>=settings.b)return settings.bR;
+if(p>=settings.c)return settings.cR;
+return "보상 없음";
+}
+
+function saveRecord(){
+const d=date.value;
+const a=+available.value;
+const s=+studied.value;
+const p=a?+(s/a*100).toFixed(1):0;
+records[d]={available:a,studied:s,percent:p,memo:memo.value,reward:reward(p)};
+localStorage.records=JSON.stringify(records);
+render();stats();refreshRewards();
+alert("저장 완료");
+}
+
+function render(){
+const y=cur.getFullYear(),m=cur.getMonth();
+title.textContent=`${y}년 ${m+1}월`;
+calendar.innerHTML='';
+const first=new Date(y,m,1).getDay();
+const days=new Date(y,m+1,0).getDate();
+
+for(let i=0;i<first;i++){calendar.innerHTML+='<div></div>';}
+for(let d=1;d<=days;d++){
+let key=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+let p=records[key]?.percent;
+let div=document.createElement('div');
+div.className='day';
+if(p>=85)div.classList.add('g1');
+else if(p>=65)div.classList.add('g2');
+else if(p!=null)div.classList.add('g3');
+let t=new Date();
+if(t.getFullYear()==y&&t.getMonth()==m&&t.getDate()==d)div.classList.add('today');
+div.innerHTML=`<b>${d}</b><br>${p??''}${p!=null?'%':''}`;
+div.onclick=()=>detailView(key);
+calendar.appendChild(div);
+}
+}
+
+function detailView(k){
+let r=records[k];
+detail.innerHTML=!r?"기록 없음":
+`<h3>${k}</h3>공부 가능: ${r.available}시간<br>실제 공부: ${r.studied}시간<br>성취도: ${r.percent}%<br>보상: ${r.reward}<br>메모: ${r.memo}`;
+}
+
+function stats(){
+let vals=Object.values(records);
+if(!vals.length)return;
+let avgv=(vals.reduce((a,b)=>a+b.percent,0)/vals.length).toFixed(1);
+avg.textContent='평균 '+avgv+'%';
+
+let dates=Object.keys(records).sort();
+prev.textContent='전날 '+records[dates.at(-1)].percent+'%';
+
+let now=new Date();
+let weekVals=[],monthVals=[];
+for(let [k,v] of Object.entries(records)){
+let d=new Date(k);
+let diff=(now-d)/86400000;
+if(diff<=7)weekVals.push(v.percent);
+if(d.getMonth()==now.getMonth()&&d.getFullYear()==now.getFullYear())monthVals.push(v.percent);
+}
+week.textContent='주간 '+(weekVals.length?(weekVals.reduce((a,b)=>a+b,0)/weekVals.length).toFixed(1):'-')+'%';
+month.textContent='월간 '+(monthVals.length?(monthVals.reduce((a,b)=>a+b,0)/monthVals.length).toFixed(1):'-')+'%';
+streakBox.textContent='연속 '+calcStreak()+'일';
+}
+
+function calcStreak(){
+let s=settings.s||85;
+let keys=Object.keys(records).sort();
+let c=0;
+for(let i=keys.length-1;i>=0;i--){
+if(records[keys[i]].percent>=s)c++;
+else break;
+}
+return c;
+}
+
+function refreshRewards(){
+let keys=Object.keys(records).sort();
+if(!keys.length)return;
+dailyReward.textContent=records[keys.at(-1)].reward;
+let st=calcStreak();
+streakReward.textContent=st>=5?(settings.r5||''):(st>=3?(settings.r3||''):'없음');
+weeklyReward.textContent=settings.w||'';
+monthlyReward.textContent=settings.m||'';
+}
+
+function moveMonth(n){cur.setMonth(cur.getMonth()+n);render();}
+
+function exportData(){
+let blob=new Blob([JSON.stringify({records,settings},null,2)],{type:'application/json'});
+let a=document.createElement('a');
+a.href=URL.createObjectURL(blob);
+a.download='study_tracker_backup.json';
+a.click();
+}
+
+function importData(e){
+let f=e.target.files[0];
+if(!f)return;
+let r=new FileReader();
+r.onload=()=>{
+let data=JSON.parse(r.result);
+records=data.records||{};
+settings=data.settings||{};
+localStorage.records=JSON.stringify(records);
+localStorage.settings=JSON.stringify(settings);
+render();stats();refreshRewards();
+};
+r.readAsText(f);
+}
+
+if(!localStorage.settings){
+settings={ss:100,s:85,a:75,b:65,c:55,ssR:'SS 보상',sR:'S 보상',aR:'A 보상',bR:'B 보상',cR:'C 보상',r3:'3일 연속 보상',r5:'5일 연속 보상',w:'주간 보상',m:'월간 보상'};
+localStorage.settings=JSON.stringify(settings);
+}
+render();stats();refreshRewards();
+</script>
+</body>
+</html>
